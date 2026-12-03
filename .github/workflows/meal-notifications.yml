@@ -1,0 +1,79 @@
+name: Meal Notifications Cron (VN UTC+7)
+
+on:
+  schedule:
+    # 09:30 VN (02:30 UTC) - Nhắc điểm danh & vote bữa Trưa
+    - cron: "30 2 * * *"
+    # 10:00 VN (03:00 UTC) - Chốt sổ bữa Trưa, đợi người nấu xác nhận
+    - cron: "0 3 * * *"
+    # 15:30 VN (08:30 UTC) - Nhắc điểm danh & vote bữa Tối
+    - cron: "30 8 * * *"
+    # 16:00 VN (09:00 UTC) - Chốt sổ bữa Tối, đợi người nấu xác nhận
+    - cron: "0 9 * * *"
+  workflow_dispatch:
+    inputs:
+      job:
+        description: "Notification job type"
+        required: true
+        default: "reminder"
+        type: choice
+        options:
+          - reminder
+          - cutoff
+      slot:
+        description: "Meal slot"
+        required: true
+        default: "dinner"
+        type: choice
+        options:
+          - lunch
+          - dinner
+
+jobs:
+  trigger-notification:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Determine job and slot from schedule
+        id: params
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "job=${{ github.event.inputs.job }}" >> "$GITHUB_OUTPUT"
+            echo "slot=${{ github.event.inputs.slot }}" >> "$GITHUB_OUTPUT"
+          else
+            case "${{ github.event.schedule }}" in
+              "30 2 * * *")
+                echo "job=reminder" >> "$GITHUB_OUTPUT"
+                echo "slot=lunch" >> "$GITHUB_OUTPUT"
+                ;;
+              "0 3 * * *")
+                echo "job=cutoff" >> "$GITHUB_OUTPUT"
+                echo "slot=lunch" >> "$GITHUB_OUTPUT"
+                ;;
+              "30 8 * * *")
+                echo "job=reminder" >> "$GITHUB_OUTPUT"
+                echo "slot=dinner" >> "$GITHUB_OUTPUT"
+                ;;
+              "0 9 * * *")
+                echo "job=cutoff" >> "$GITHUB_OUTPUT"
+                echo "slot=dinner" >> "$GITHUB_OUTPUT"
+                ;;
+              *)
+                echo "job=reminder" >> "$GITHUB_OUTPUT"
+                echo "slot=dinner" >> "$GITHUB_OUTPUT"
+                ;;
+            esac
+          fi
+
+      - name: Call FastAPI Cron Endpoint
+        env:
+          API_BASE_URL: ${{ secrets.API_BASE_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$API_BASE_URL" ] || [ -z "$CRON_SECRET" ]; then
+            echo "Missing API_BASE_URL or CRON_SECRET repository secret."
+            exit 1
+          fi
+          curl --fail --show-error --silent -X POST \
+            -H "X-Cron-Secret: ${CRON_SECRET}" \
+            "${API_BASE_URL%/}/api/v1/cron/trigger?job=${{ steps.params.outputs.job }}&slot=${{ steps.params.outputs.slot }}"

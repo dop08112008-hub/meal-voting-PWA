@@ -1,0 +1,37 @@
+services:
+  - type: web
+    name: hom-nay-an-gi-api
+    runtime: docker
+    rootDir: apps/api
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: HOUSEHOLD_ID
+        value: family_main
+      - key: FAMILY_PIN
+        value: "1234"
+      - key: DATABASE_URL
+        sync: false
+      - key: REDIS_URL
+        sync: false
+      - key: REDIS_STREAM_KEY
+        value: events:mobile:raw
+      - key: APP_SECRET_KEY
+        generateValue: true
+      - key: CRON_SECRET
+        sync: false
+      - key: VAPID_PUBLIC_KEY
+        sync: false
+      - key: VAPID_PRIVATE_KEY
+        sync: false
+      - key: VAPID_SUBJECT
+        value: mailto:family@example.com
+      - key: CORS_ORIGINS
+        sync: false
+      - key: WEATHER_CITY
+        value: TP. Hồ Chí Minh
+      - key: WEATHER_LAT
+        value: "10.8231"
+      - key: WEATHER_LON
+        value: "106.6297"

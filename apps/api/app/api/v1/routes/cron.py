@@ -45,12 +45,17 @@ async def trigger_scheduled_notification(
     if job == "reminder":
         pending_ids = [c["member_id"] for c in snapshot["checkins"] if c["status"] == "pending"]
         target_ids = pending_ids if pending_ids else None
+        reminder_body = (
+            "Còn 30 phút nữa chốt sổ! Bấm nhanh Có ăn / Ăn muộn và vote món nhé."
+            if meal.voting_enabled
+            else "Còn 30 phút nữa chốt sổ! Bấm nhanh Có ăn / Ăn muộn / Không ăn để người nấu biết nhé."
+        )
         push_stats = send_household_push(
             db=db,
             settings=settings,
             household_id=household_id,
             title=f"Nhắc điểm danh bữa {slot_vn} ⏰",
-            body="Còn 30 phút nữa chốt sổ! Bấm nhanh Có ăn / Ăn muộn và vote món nhé.",
+            body=reminder_body,
             notification_type="reminder",
             member_ids=target_ids,
         )
@@ -69,22 +74,25 @@ async def trigger_scheduled_notification(
 
     votes = db.scalars(select(MenuVote).where(MenuVote.meal_session_id == meal.id)).all()
     top_menu, _, _ = resolve_top_suggestion(meal, list(votes))
+    cook_name = (snapshot.get("cook") or {}).get("name") or "Người nấu"
     late_list = [
         f"{c['member_name']} ({c['eta_time'] or 'muộn'})"
         for c in snapshot["checkins"]
         if c["status"] == "late"
     ]
     late_text = f" · Về muộn: {', '.join(late_list)}" if late_list else ""
+    cutoff_body = (
+        f"Gợi ý dẫn đầu: {top_menu['title']}{late_text}. {cook_name} mở app chốt món cho cả nhà nhé!"
+        if meal.voting_enabled
+        else f"Đã tổng hợp quân số{late_text}. {cook_name} mở app thông báo món sẽ nấu nhé!"
+    )
 
     push_stats = send_household_push(
         db=db,
         settings=settings,
         household_id=household_id,
         title=f"Chốt sổ bữa {slot_vn}: {snapshot['total_eating']} người ăn 🍳",
-        body=(
-            f"Gợi ý dẫn đầu: {top_menu['title']}{late_text}. "
-            "Người nấu mở app bấm 'Chốt theo gợi ý' hoặc tự đổi món nhé!"
-        ),
+        body=cutoff_body,
         notification_type="cutoff",
     )
     return {

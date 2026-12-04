@@ -24,6 +24,9 @@ ALLOWED_EVENT_TYPES = Literal[
     "wheel_accept",
     "cook_confirm_suggestion",
     "cook_override_menu",
+    "cook_announce_menu",
+    "cook_open_voting",
+    "cook_assign",
 ]
 
 

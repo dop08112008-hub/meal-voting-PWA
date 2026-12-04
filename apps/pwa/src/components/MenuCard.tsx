@@ -7,7 +7,9 @@ interface MenuCardProps {
   menu: SuggestedMenu;
   mealSessionId: string;
   myVotedMenuId: string | null;
+  isDinner?: boolean;
   disabled?: boolean;
+  actionLabel?: string;
   onVote: (menu: SuggestedMenu) => void;
 }
 
@@ -22,7 +24,9 @@ export function MenuCard({
   menu,
   mealSessionId,
   myVotedMenuId,
+  isDinner = false,
   disabled,
+  actionLabel,
   onVote,
 }: MenuCardProps) {
   const cardRef = useRef<HTMLDivElement | null>(null);
@@ -116,23 +120,47 @@ export function MenuCard({
           { mealSessionId, modelVariant: menu.model_variant }
         );
       }}
-      className={`rounded-3xl p-4 bg-white border-2 transition shadow-sm ${
-        isVotedByMe ? "border-terracotta ring-2 ring-terracotta/15" : "border-warm"
+      className={`rounded-3xl p-4 border-2 transition shadow-sm ${
+        isDinner
+          ? isVotedByMe
+            ? "bg-[#1E1C47] border-[#7C6FF6] ring-2 ring-[#7C6FF6]/25"
+            : "bg-[#1E1C47] border-indigo-400/25"
+          : isVotedByMe
+            ? "bg-white border-terracotta ring-2 ring-terracotta/15"
+            : "bg-white border-warm"
       }`}
     >
       <div className="flex items-start justify-between gap-2">
-        <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-cream text-xs font-semibold text-terracotta">
+        <div
+          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold ${
+            isDinner
+              ? "bg-indigo-500/20 text-indigo-200"
+              : "bg-cream text-terracotta"
+          }`}
+        >
           <Sparkles className="w-3.5 h-3.5" />
           <span>{menu.is_custom ? "Gia đình đề xuất" : `Gợi ý #${menu.rank_position ?? 1}`}</span>
         </div>
-        <div className="inline-flex items-center gap-1 text-xs text-ink/55">
+        <div
+          className={`inline-flex items-center gap-1 text-xs ${
+            isDinner ? "text-indigo-200/70" : "text-ink/55"
+          }`}
+        >
           <Clock className="w-3.5 h-3.5" />
           <span>~{menu.prep_minutes}p</span>
         </div>
       </div>
 
-      <h3 className="mt-2.5 text-lg font-bold text-ink leading-snug">{menu.title}</h3>
-      <p className="mt-1 text-xs text-ink/65">{menu.reason}</p>
+      <h3
+        className={`mt-2.5 text-lg font-bold leading-snug ${
+          isDinner ? "text-indigo-50" : "text-ink"
+        }`}
+      >
+        {menu.title}
+      </h3>
+      <p className={`mt-1 text-xs ${isDinner ? "text-indigo-200/75" : "text-ink/65"}`}>
+        {menu.reason}
+      </p>
 
       <div className="mt-3 flex flex-wrap gap-1.5">
         {menu.dishes.map((d) => {
@@ -140,7 +168,9 @@ export function MenuCard({
           return (
             <span
               key={d.id}
-              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-medium ${badge.cls}`}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-medium ${
+                isDinner ? "bg-[#29265C] text-indigo-100 border border-indigo-400/25" : badge.cls
+              }`}
             >
               <span className="opacity-75">{badge.label}:</span>
               <span className="font-semibold">{d.name}</span>
@@ -149,7 +179,11 @@ export function MenuCard({
         })}
       </div>
 
-      <div className="mt-4 pt-3 border-t border-warm flex items-center justify-between gap-3">
+      <div
+        className={`mt-4 pt-3 border-t flex items-center justify-between gap-3 ${
+          isDinner ? "border-indigo-400/20" : "border-warm"
+        }`}
+      >
         <div className="flex items-center gap-1.5 min-w-0">
           {menu.voters.length > 0 ? (
             <>
@@ -158,18 +192,28 @@ export function MenuCard({
                   <span
                     key={v.id}
                     title={v.name}
-                    className="w-7 h-7 rounded-full bg-cream border border-warm flex items-center justify-center text-sm"
+                    className={`w-7 h-7 rounded-full border flex items-center justify-center text-sm ${
+                      isDinner
+                        ? "bg-[#29265C] border-indigo-400/30"
+                        : "bg-cream border-warm"
+                    }`}
                   >
                     {v.avatar_emoji}
                   </span>
                 ))}
               </div>
-              <span className="text-xs font-semibold text-ink/70 ml-1">
+              <span
+                className={`text-xs font-semibold ml-1 ${
+                  isDinner ? "text-indigo-100/80" : "text-ink/70"
+                }`}
+              >
                 {menu.vote_count} phiếu
               </span>
             </>
           ) : (
-            <span className="text-xs text-ink/45">Chưa có phiếu nào</span>
+            <span className={`text-xs ${isDinner ? "text-indigo-200/50" : "text-ink/45"}`}>
+              Chưa có phiếu nào
+            </span>
           )}
         </div>
 
@@ -182,12 +226,19 @@ export function MenuCard({
           }}
           className={`px-4 py-2.5 rounded-2xl text-sm font-bold inline-flex items-center gap-1.5 active:scale-95 transition ${
             isVotedByMe
-              ? "bg-terracotta text-white"
-              : "bg-terracotta/10 text-terracotta hover:bg-terracotta/20"
+              ? isDinner
+                ? "bg-[#6C5CE7] text-white"
+                : "bg-terracotta text-white"
+              : isDinner
+                ? "bg-indigo-500/25 text-indigo-100 hover:bg-indigo-500/35"
+                : "bg-terracotta/10 text-terracotta hover:bg-terracotta/20"
           }`}
         >
           <Heart className={`w-4 h-4 ${isVotedByMe ? "fill-current" : ""}`} />
-          <span>{isVotedByMe ? "Đã chọn" : myVotedMenuId ? "Đổi chọn" : "Vote món này"}</span>
+          <span>
+            {actionLabel ||
+              (isVotedByMe ? "Đã chọn" : myVotedMenuId ? "Đổi chọn" : "Vote món này")}
+          </span>
         </button>
       </div>
     </div>

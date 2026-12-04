@@ -28,6 +28,16 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<AppTab>("today");
   const [slot, setSlot] = useState<"lunch" | "dinner">(getDefaultSlot);
 
+  const isDinner = slot === "dinner";
+
+  useEffect(() => {
+    const themeMeta = document.querySelector('meta[name="theme-color"]');
+    if (themeMeta) {
+      themeMeta.setAttribute("content", isDinner ? "#1D1B42" : "#D95D39");
+    }
+    document.body.style.backgroundColor = isDinner ? "#121129" : "#FFFBF5";
+  }, [isDinner]);
+
   useEffect(() => {
     void registerServiceWorker();
     if (hasToken) {
@@ -77,12 +87,17 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen bg-cream text-ink">
-      <IosInstallBanner memberId={member.id} />
+    <div
+      className={`min-h-screen transition-colors duration-300 ${
+        isDinner ? "bg-[#121129] text-indigo-50" : "bg-cream text-ink"
+      }`}
+    >
+      <IosInstallBanner memberId={member.id} isDinner={isDinner} />
 
       {activeTab === "today" && (
         <TodayPage
           member={member}
+          members={members}
           slot={slot}
           onChangeSlot={setSlot}
           onSwitchMember={() => {
@@ -100,11 +115,12 @@ export default function App() {
         />
       )}
 
-      {activeTab === "dishes" && <DishesPage member={member} />}
+      {activeTab === "dishes" && <DishesPage member={member} isDinner={isDinner} />}
 
       {activeTab === "settings" && (
         <SettingsPage
           member={member}
+          isDinner={isDinner}
           onSwitchMember={() => {
             setSelectedMember(null);
             setMember(null);
@@ -117,7 +133,7 @@ export default function App() {
         />
       )}
 
-      <BottomTabBar activeTab={activeTab} onChange={setActiveTab} />
+      <BottomTabBar activeTab={activeTab} isDinner={isDinner} onChange={setActiveTab} />
     </div>
   );
 }

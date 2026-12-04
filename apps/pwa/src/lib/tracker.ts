@@ -20,7 +20,10 @@ export type TouchEventType =
   | "wheel_spin"
   | "wheel_accept"
   | "cook_confirm_suggestion"
-  | "cook_override_menu";
+  | "cook_override_menu"
+  | "cook_announce_menu"
+  | "cook_open_voting"
+  | "cook_assign";
 
 interface QueuedEvent {
   event_id: string;

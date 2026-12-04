@@ -47,9 +47,19 @@ class SpinWheelRequest(BaseModel):
     exclude_dish_ids: list[str] = Field(default_factory=list)
 
 
+class AssignCookRequest(BaseModel):
+    cook_member_id: str
+    set_as_default: bool = False
+
+
+class VotingToggleRequest(BaseModel):
+    member_id: str
+    enabled: bool
+
+
 class ConfirmMealRequest(BaseModel):
     member_id: str
-    mode: Literal["accepted_suggestion", "cook_override"]
+    mode: Literal["accepted_suggestion", "cook_override", "cook_announced"]
     menu_id: Optional[str] = None
     custom_title: Optional[str] = Field(default=None, max_length=200)
     dish_ids: list[str] = Field(default_factory=list)
@@ -132,6 +142,60 @@ def submit_checkin(
     return serialize_meal_session(db, meal)
 
 
+@router.post("/meals/{session_id}/assign-cook")
+def assign_cook(
+    session_id: str,
+    body: AssignCookRequest,
+    household_id: str = Depends(require_family_auth),
+    db: Session = Depends(get_db),
+):
+    meal = _require_meal_session(db, household_id, session_id)
+    cook = _require_member(db, household_id, body.cook_member_id)
+    meal.cook_member_id = cook.id
+
+    if body.set_as_default:
+        members = db.scalars(select(Member).where(Member.household_id == household_id)).all()
+        for m in members:
+            m.is_default_cook = m.id == cook.id
+
+    db.commit()
+    return serialize_meal_session(db, meal)
+
+
+@router.post("/meals/{session_id}/voting")
+def toggle_voting(
+    session_id: str,
+    body: VotingToggleRequest,
+    household_id: str = Depends(require_family_auth),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+):
+    meal = _require_meal_session(db, household_id, session_id)
+    actor = _require_member(db, household_id, body.member_id)
+    if meal.cook_member_id and actor.id != meal.cook_member_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Chỉ người nấu bữa này mới có quyền mở hoặc tắt bình chọn.",
+        )
+
+    meal.voting_enabled = body.enabled
+    meal.cook_mode = "voting" if body.enabled else "undecided"
+    db.commit()
+
+    if body.enabled:
+        slot_vn = "Trưa" if meal.meal_slot == "lunch" else "Tối"
+        send_household_push(
+            db=db,
+            settings=settings,
+            household_id=household_id,
+            title=f"Bình chọn bữa {slot_vn} đang mở 🗳️",
+            body=f"{actor.avatar_emoji} {actor.name} đang hỏi ý kiến món ăn bữa {slot_vn}. Vào vote nhé!",
+            notification_type="voting_opened",
+        )
+
+    return serialize_meal_session(db, meal)
+
+
 @router.post("/meals/{session_id}/vote")
 def submit_vote(
     session_id: str,
@@ -141,6 +205,11 @@ def submit_vote(
 ):
     meal = _require_meal_session(db, household_id, session_id)
     _require_member(db, household_id, body.member_id)
+    if not meal.voting_enabled:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Người nấu chưa mở bình chọn cho bữa này.",
+        )
 
     matched = next(
         (m for m in (meal.suggested_menus or []) if m.get("menu_id") == body.menu_id),
@@ -188,6 +257,11 @@ def propose_menu(
 ):
     meal = _require_meal_session(db, household_id, session_id)
     member = _require_member(db, household_id, body.member_id)
+    if not meal.voting_enabled:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Người nấu chưa mở bình chọn cho bữa này.",
+        )
 
     dishes = db.scalars(
         select(Dish).where(Dish.household_id == household_id, Dish.id.in_(body.dish_ids))
@@ -279,8 +353,13 @@ def confirm_meal(
 ):
     meal = _require_meal_session(db, household_id, session_id)
     cook = _require_member(db, household_id, body.member_id)
-    votes = db.scalars(select(MenuVote).where(MenuVote.meal_session_id == meal.id)).all()
+    if meal.cook_member_id and cook.id != meal.cook_member_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Chỉ người nấu bữa này mới có quyền chốt món.",
+        )
 
+    votes = db.scalars(select(MenuVote).where(MenuVote.meal_session_id == meal.id)).all()
     top_suggestion, was_tie, resolution_note = resolve_top_suggestion(meal, list(votes))
 
     if body.mode == "accepted_suggestion":
@@ -288,11 +367,12 @@ def confirm_meal(
         chosen_title = top_suggestion["title"]
         chosen_dish_ids = top_suggestion.get("dish_ids", [])
     else:
-        # Cook override: either select another candidate menu_id or custom dish_ids/title
+        # cook_announced or cook_override: resolve chosen candidate menu_id, dish_ids, or custom_title
         matched = next(
             (m for m in (meal.suggested_menus or []) if m.get("menu_id") == body.menu_id),
             None,
         )
+        prefix = "announced" if body.mode == "cook_announced" else "override"
         if matched:
             chosen_menu_id = matched["menu_id"]
             chosen_title = (body.custom_title or "").strip() or matched["title"]
@@ -301,11 +381,13 @@ def confirm_meal(
             dishes = db.scalars(
                 select(Dish).where(Dish.household_id == household_id, Dish.id.in_(body.dish_ids))
             ).all()
-            chosen_menu_id = f"override_{uuid.uuid4().hex[:6]}"
-            chosen_title = (body.custom_title or "").strip() or " · ".join(d.name for d in dishes)
-            chosen_dish_ids = [d.id for d in dishes]
+            dish_map = {d.id: d for d in dishes}
+            ordered = [dish_map[d_id] for d_id in body.dish_ids if d_id in dish_map]
+            chosen_menu_id = f"{prefix}_{uuid.uuid4().hex[:6]}"
+            chosen_title = (body.custom_title or "").strip() or " · ".join(d.name for d in ordered)
+            chosen_dish_ids = [d.id for d in ordered]
         elif body.custom_title and body.custom_title.strip():
-            chosen_menu_id = f"override_{uuid.uuid4().hex[:6]}"
+            chosen_menu_id = f"{prefix}_{uuid.uuid4().hex[:6]}"
             chosen_title = body.custom_title.strip()
             chosen_dish_ids = []
         else:
@@ -313,9 +395,14 @@ def confirm_meal(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Vui lòng chọn thực đơn hoặc nhập món người nấu quyết định.",
             )
-        resolution_note = f"{cook.name} đã tự chốt món."
+        resolution_note = (
+            f"{cook.name} thông báo món sẽ nấu."
+            if body.mode == "cook_announced"
+            else f"{cook.name} đã tự chốt món."
+        )
 
     meal.status = "finalized"
+    meal.cook_mode = "announce" if body.mode == "cook_announced" else meal.cook_mode
     meal.final_menu_id = chosen_menu_id
     meal.final_menu_title = chosen_title
     meal.final_dish_ids = chosen_dish_ids
@@ -326,11 +413,16 @@ def confirm_meal(
 
     serialized = serialize_meal_session(db, meal)
     slot_vn = "Trưa" if meal.meal_slot == "lunch" else "Tối"
+    push_title = (
+        f"{cook.name} báo nấu bữa {slot_vn}: {chosen_title}"
+        if body.mode == "cook_announced"
+        else f"Chốt bữa {slot_vn}: {chosen_title}"
+    )
     push_stats = send_household_push(
         db=db,
         settings=settings,
         household_id=household_id,
-        title=f"Chốt bữa {slot_vn}: {chosen_title}",
+        title=push_title,
         body=f"{cook.avatar_emoji} {cook.name} đã chốt thực đơn ({serialized['total_eating']} người ăn). {resolution_note}",
         notification_type="final",
     )

@@ -3,6 +3,7 @@ export interface Member {
   name: string;
   role_label: string;
   avatar_emoji: string;
+  is_default_cook?: boolean;
 }
 
 export interface Dish {
@@ -59,6 +60,10 @@ export interface MealSession {
   meal_date: string;
   meal_slot: "lunch" | "dinner";
   status: "open" | "awaiting_cook" | "finalized";
+  cook_member_id: string | null;
+  cook?: Member | null;
+  voting_enabled: boolean;
+  cook_mode: "undecided" | "announce" | "suggestions" | "voting";
   weather: {
     city?: string;
     temp_c?: number;
@@ -92,7 +97,7 @@ export interface MealSession {
     title: string;
     dish_ids: string[];
     confirmed_by_member_id: string;
-    confirmation_mode: "accepted_suggestion" | "cook_override";
+    confirmation_mode: "accepted_suggestion" | "cook_override" | "cook_announced";
     confirmed_at?: string | null;
   } | null;
   confirmation_meta?: {

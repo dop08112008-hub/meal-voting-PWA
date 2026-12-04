@@ -14,6 +14,19 @@ from app.services.context import (
 from app.services.recsys_champion import generate_daily_suggestions
 
 
+def _resolve_default_cook_id(db: Session, household_id: str) -> Optional[str]:
+    default_cook = db.scalars(
+        select(Member).where(
+            Member.household_id == household_id,
+            Member.is_default_cook.is_(True),
+        )
+    ).first()
+    if default_cook is not None:
+        return default_cook.id
+    first_member = db.scalars(select(Member).where(Member.household_id == household_id)).first()
+    return first_member.id if first_member else None
+
+
 async def get_or_create_meal_session(
     db: Session,
     settings: Settings,
@@ -34,6 +47,10 @@ async def get_or_create_meal_session(
         )
     ).first()
     if existing is not None:
+        if not existing.cook_member_id:
+            existing.cook_member_id = _resolve_default_cook_id(db, household_id)
+            db.commit()
+            db.refresh(existing)
         return existing
 
     weather = await fetch_weather_snapshot(settings)
@@ -51,6 +68,9 @@ async def get_or_create_meal_session(
         meal_date=resolved_date,
         meal_slot=resolved_slot,
         status="open",
+        cook_member_id=_resolve_default_cook_id(db, household_id),
+        voting_enabled=False,
+        cook_mode="undecided",
         weather_snapshot=weather,
         lunar_snapshot=lunar,
         suggested_menus=suggestions,
@@ -71,6 +91,7 @@ def serialize_meal_session(db: Session, meal_session: MealSession) -> dict[str, 
             "name": m.name,
             "role_label": m.role_label,
             "avatar_emoji": m.avatar_emoji,
+            "is_default_cook": bool(m.is_default_cook),
         }
         for m in members
     }
@@ -129,12 +150,21 @@ def serialize_meal_session(db: Session, meal_session: MealSession) -> dict[str, 
             }
         )
 
+    cook_id = meal_session.cook_member_id or _resolve_default_cook_id(
+        db, meal_session.household_id
+    )
+    cook_info = member_map.get(cook_id) if cook_id else None
+
     return {
         "id": meal_session.id,
         "household_id": meal_session.household_id,
         "meal_date": meal_session.meal_date,
         "meal_slot": meal_session.meal_slot,
         "status": meal_session.status,
+        "cook_member_id": cook_id,
+        "cook": cook_info,
+        "voting_enabled": bool(meal_session.voting_enabled),
+        "cook_mode": meal_session.cook_mode or "undecided",
         "weather": meal_session.weather_snapshot or {},
         "lunar": meal_session.lunar_snapshot or {},
         "suggested_menus": menus_enriched,

@@ -1,9 +1,15 @@
 import type { Dish, MealHistoryItem, MealSession, Member } from "../types";
 import { getFamilyToken } from "./storage";
 
-export const API_BASE_URL =
-  (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/+$/, "") ||
-  "http://localhost:8000";
+const configuredApiUrl = (import.meta.env.VITE_API_BASE_URL as string | undefined)
+  ?.trim()
+  .replace(/\/+$/, "");
+
+export const API_BASE_URL = configuredApiUrl
+  ? configuredApiUrl
+  : import.meta.env.DEV
+    ? ""
+    : "http://localhost:8000";
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const token = getFamilyToken();
@@ -15,18 +21,34 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     headers["X-Family-Token"] = token;
   }
 
-  const resp = await fetch(`${API_BASE_URL}${path}`, {
-    ...init,
-    headers,
-  });
+  let resp: Response;
+  try {
+    resp = await fetch(`${API_BASE_URL}${path}`, {
+      ...init,
+      headers,
+    });
+  } catch {
+    const target = API_BASE_URL || "http://127.0.0.1:8000";
+    throw new Error(
+      `Không kết nối được server (${target}). Kiểm tra backend đang chạy, biến VITE_API_BASE_URL hoặc CORS_ORIGINS.`
+    );
+  }
 
   if (!resp.ok) {
     let msg = `Lỗi ${resp.status}`;
+    let hasDetail = false;
     try {
       const data = await resp.json();
-      if (data?.detail) msg = String(data.detail);
+      if (data?.detail) {
+        msg = String(data.detail);
+        hasDetail = true;
+      }
     } catch {
       // ignore non-json error body
+    }
+    if (!hasDetail && resp.status >= 500) {
+      msg =
+        "Không kết nối được Backend FastAPI (cổng 8000). Hãy bật backend bằng scripts\\start-local.ps1 hoặc uvicorn cổng 8000.";
     }
     throw new Error(msg);
   }
@@ -114,11 +136,28 @@ export const api = {
     });
   },
 
+  assignCook(
+    sessionId: string,
+    payload: { cook_member_id: string; set_as_default?: boolean }
+  ) {
+    return request<MealSession>(`/api/v1/meals/${sessionId}/assign-cook`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  setVotingEnabled(sessionId: string, payload: { member_id: string; enabled: boolean }) {
+    return request<MealSession>(`/api/v1/meals/${sessionId}/voting`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+
   confirmMeal(
     sessionId: string,
     payload: {
       member_id: string;
-      mode: "accepted_suggestion" | "cook_override";
+      mode: "accepted_suggestion" | "cook_override" | "cook_announced";
       menu_id?: string;
       custom_title?: string;
       dish_ids?: string[];

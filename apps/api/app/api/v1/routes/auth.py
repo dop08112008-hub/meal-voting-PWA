@@ -49,6 +49,7 @@ def verify_pin(
                 "name": m.name,
                 "role_label": m.role_label,
                 "avatar_emoji": m.avatar_emoji,
+                "is_default_cook": bool(m.is_default_cook),
             }
             for m in members
         ],
@@ -68,6 +69,7 @@ def list_members(
                 "name": m.name,
                 "role_label": m.role_label,
                 "avatar_emoji": m.avatar_emoji,
+                "is_default_cook": bool(m.is_default_cook),
             }
             for m in members
         ]
@@ -86,6 +88,7 @@ def create_member(
         name=body.name.strip(),
         role_label=body.role_label.strip() or body.name.strip(),
         avatar_emoji=body.avatar_emoji.strip() or "🙂",
+        is_default_cook=False,
     )
     db.add(member)
     db.commit()
@@ -95,4 +98,5 @@ def create_member(
         "name": member.name,
         "role_label": member.role_label,
         "avatar_emoji": member.avatar_emoji,
+        "is_default_cook": bool(member.is_default_cook),
     }

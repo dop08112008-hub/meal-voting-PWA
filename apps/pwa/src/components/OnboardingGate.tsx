@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Delete, KeyRound, Plus, Sparkles } from "lucide-react";
 import { api } from "../lib/api";
 import { setFamilyAuth } from "../lib/storage";
@@ -22,38 +22,65 @@ export function OnboardingGate({
   onMemberAdded,
 }: OnboardingGateProps) {
   const [pin, setPin] = useState("");
+  const pinRef = useRef("");
   const [loading, setLoading] = useState(false);
+  const loadingRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
 
   const [showAddMember, setShowAddMember] = useState(false);
   const [newName, setNewName] = useState("");
   const [newEmoji, setNewEmoji] = useState("🙂");
 
-  const handleDigit = async (digit: string) => {
-    if (loading || pin.length >= 4) return;
-    const nextPin = pin + digit;
+  const handleDigit = useCallback(
+    async (digit: string) => {
+      if (loadingRef.current || pinRef.current.length >= 4) return;
+      const nextPin = pinRef.current + digit;
+      pinRef.current = nextPin;
+      setPin(nextPin);
+      setError(null);
+
+      if (nextPin.length === 4) {
+        loadingRef.current = true;
+        setLoading(true);
+        try {
+          const res = await api.verifyPin(nextPin);
+          setFamilyAuth(res.token, res.household_id);
+          onAuthenticated(res.members);
+        } catch (err) {
+          setError(err instanceof Error ? err.message : "Mã PIN không đúng");
+          pinRef.current = "";
+          setPin("");
+        } finally {
+          loadingRef.current = false;
+          setLoading(false);
+        }
+      }
+    },
+    [onAuthenticated]
+  );
+
+  const handleBackspace = useCallback(() => {
+    if (loadingRef.current) return;
+    const nextPin = pinRef.current.slice(0, -1);
+    pinRef.current = nextPin;
     setPin(nextPin);
     setError(null);
+  }, []);
 
-    if (nextPin.length === 4) {
-      setLoading(true);
-      try {
-        const res = await api.verifyPin(nextPin);
-        setFamilyAuth(res.token, res.household_id);
-        onAuthenticated(res.members);
-      } catch (err) {
-        setError(err instanceof Error ? err.message : "Mã PIN không đúng");
-        setPin("");
-      } finally {
-        setLoading(false);
+  useEffect(() => {
+    if (hasToken) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (/^[0-9]$/.test(e.key)) {
+        e.preventDefault();
+        void handleDigit(e.key);
+      } else if (e.key === "Backspace") {
+        e.preventDefault();
+        handleBackspace();
       }
-    }
-  };
-
-  const handleBackspace = () => {
-    setPin((prev) => prev.slice(0, -1));
-    setError(null);
-  };
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [hasToken, handleDigit, handleBackspace]);
 
   const handleCreateMember = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -101,8 +128,14 @@ export function OnboardingGate({
             ))}
           </div>
 
+          {loading && (
+            <div className="mb-4 px-3 py-2 rounded-xl bg-amber-50 text-amber-800 text-xs font-medium">
+              Đang xác thực mã PIN... (nếu server Render đang ngủ sẽ mất ~30s)
+            </div>
+          )}
+
           {error && (
-            <div className="mb-4 px-3 py-2 rounded-xl bg-red-50 text-red-700 text-sm font-medium">
+            <div className="mb-4 px-3 py-2 rounded-xl bg-red-50 text-red-700 text-sm font-medium break-words">
               {error}
             </div>
           )}

@@ -6,10 +6,10 @@ from app.data.vietnamese_dishes import VIETNAMESE_DISHES, compute_dish_embedding
 from app.db.models import Dish, Household, Member, ModelRegistry
 
 DEFAULT_MEMBERS = [
-    {"id": "member_ba", "name": "Ba", "role_label": "Ba", "avatar_emoji": "👨"},
-    {"id": "member_me", "name": "Mẹ", "role_label": "Mẹ", "avatar_emoji": "👩"},
-    {"id": "member_anh", "name": "Anh", "role_label": "Anh", "avatar_emoji": "🧑"},
-    {"id": "member_em", "name": "Em", "role_label": "Em", "avatar_emoji": "👧"},
+    {"id": "member_ba", "name": "Ba", "role_label": "Ba", "avatar_emoji": "👨", "is_default_cook": False},
+    {"id": "member_me", "name": "Mẹ", "role_label": "Mẹ", "avatar_emoji": "👩", "is_default_cook": True},
+    {"id": "member_anh", "name": "Anh", "role_label": "Anh", "avatar_emoji": "🧑", "is_default_cook": False},
+    {"id": "member_em", "name": "Em", "role_label": "Em", "avatar_emoji": "👧", "is_default_cook": False},
 ]
 
 
@@ -38,9 +38,21 @@ def ensure_seed_data(db: Session, settings: Settings) -> dict[str, int]:
                     name=m["name"],
                     role_label=m["role_label"],
                     avatar_emoji=m["avatar_emoji"],
+                    is_default_cook=bool(m["is_default_cook"]),
                 )
             )
             members_added += 1
+    else:
+        has_default_cook = db.scalars(
+            select(Member).where(
+                Member.household_id == settings.household_id,
+                Member.is_default_cook.is_(True),
+            )
+        ).first()
+        if has_default_cook is None:
+            me = db.get(Member, "member_me")
+            if me is not None and me.household_id == settings.household_id:
+                me.is_default_cook = True
 
     existing_dish_ids = set(
         db.scalars(select(Dish.id).where(Dish.household_id == settings.household_id)).all()

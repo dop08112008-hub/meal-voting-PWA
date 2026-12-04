@@ -118,10 +118,13 @@ def test_checkin_vote_propose_and_cook_confirm_with_winner(client: TestClient):
     assert meal.status_code == 200
     data = meal.json()
     session_id = data["id"]
+    assert data["cook_member_id"] == "member_me"
+    assert data["cook"]["name"] == "Mẹ"
+    assert data["voting_enabled"] is False
     assert len(data["suggested_menus"]) == 3
     assert data["lunar"]["lunar_day"] > 0
 
-    # Check-ins
+    # Check-ins (including custom late time)
     c1 = client.post(
         f"/api/v1/meals/{session_id}/checkin",
         json={"member_id": "member_ba", "status": "eating"},
@@ -130,14 +133,46 @@ def test_checkin_vote_propose_and_cook_confirm_with_winner(client: TestClient):
     assert c1.status_code == 200
     c2 = client.post(
         f"/api/v1/meals/{session_id}/checkin",
-        json={"member_id": "member_anh", "status": "late", "eta_time": "12:45"},
+        json={"member_id": "member_anh", "status": "late", "eta_time": "14:20"},
         headers=headers,
     )
     assert c2.status_code == 200
     assert c2.json()["total_eating"] == 2
 
-    # Two votes for second menu -> clear vote winner
+    # Voting is rejected while cook hasn't opened voting
     second_menu = data["suggested_menus"][1]
+    blocked_vote = client.post(
+        f"/api/v1/meals/{session_id}/vote",
+        json={"member_id": "member_ba", "menu_id": second_menu["menu_id"]},
+        headers=headers,
+    )
+    assert blocked_vote.status_code == 400
+
+    # Non-cook cannot open voting or confirm meal
+    non_cook_toggle = client.post(
+        f"/api/v1/meals/{session_id}/voting",
+        json={"member_id": "member_ba", "enabled": True},
+        headers=headers,
+    )
+    assert non_cook_toggle.status_code == 403
+
+    non_cook_confirm = client.post(
+        f"/api/v1/meals/{session_id}/confirm",
+        json={"member_id": "member_ba", "mode": "accepted_suggestion"},
+        headers=headers,
+    )
+    assert non_cook_confirm.status_code == 403
+
+    # Cook opens voting for family input
+    opened = client.post(
+        f"/api/v1/meals/{session_id}/voting",
+        json={"member_id": "member_me", "enabled": True},
+        headers=headers,
+    )
+    assert opened.status_code == 200
+    assert opened.json()["voting_enabled"] is True
+
+    # Two votes for second menu -> clear vote winner
     v1 = client.post(
         f"/api/v1/meals/{session_id}/vote",
         json={"member_id": "member_ba", "menu_id": second_menu["menu_id"]},
@@ -164,7 +199,7 @@ def test_checkin_vote_propose_and_cook_confirm_with_winner(client: TestClient):
     assert c_body["confirmation_meta"]["was_tie_or_no_votes"] is False
 
 
-def test_tie_or_no_votes_falls_back_to_recsys_top1_and_override(client: TestClient):
+def test_tie_or_no_votes_falls_back_to_recsys_top1_and_assign_cook_override(client: TestClient):
     headers = _auth_headers(client)
     meal = client.get("/api/v1/meals/current?slot=dinner&meal_date=2026-12-04", headers=headers).json()
     session_id = meal["id"]
@@ -188,27 +223,43 @@ def test_tie_or_no_votes_falls_back_to_recsys_top1_and_override(client: TestClie
     assert confirm["final_menu"]["menu_id"] == top1_recsys["menu_id"]
     assert confirm["confirmation_meta"]["was_tie_or_no_votes"] is True
 
-    # Cook overrides on another day with custom dishes
+    # Assign cook to member_ba on another day, then announce menu directly without voting
     meal2 = client.get("/api/v1/meals/current?slot=lunch&meal_date=2026-12-05", headers=headers).json()
-    override = client.post(
+    assigned = client.post(
+        f"/api/v1/meals/{meal2['id']}/assign-cook",
+        json={"cook_member_id": "member_ba", "set_as_default": False},
+        headers=headers,
+    )
+    assert assigned.status_code == 200
+    assert assigned.json()["cook_member_id"] == "member_ba"
+
+    announced = client.post(
         f"/api/v1/meals/{meal2['id']}/confirm",
         json={
             "member_id": "member_ba",
-            "mode": "cook_override",
+            "mode": "cook_announced",
             "dish_ids": ["dish_001", "dish_033"],
             "custom_title": "Thịt kho tàu · Canh chua cá lóc",
         },
         headers=headers,
     )
-    assert override.status_code == 200
-    assert override.json()["final_menu"]["confirmation_mode"] == "cook_override"
-    assert override.json()["final_menu"]["title"] == "Thịt kho tàu · Canh chua cá lóc"
+    assert announced.status_code == 200
+    assert announced.json()["voting_enabled"] is False
+    assert announced.json()["final_menu"]["confirmation_mode"] == "cook_announced"
+    assert announced.json()["final_menu"]["title"] == "Thịt kho tàu · Canh chua cá lóc"
 
 
 def test_wheel_spin_propose_and_mobile_event_batch(client: TestClient):
     headers = _auth_headers(client)
     meal = client.get("/api/v1/meals/current?slot=lunch&meal_date=2026-12-06", headers=headers).json()
     session_id = meal["id"]
+
+    # Cook opens voting so wheel result can be proposed to ballot
+    client.post(
+        f"/api/v1/meals/{session_id}/voting",
+        json={"member_id": "member_me", "enabled": True},
+        headers=headers,
+    )
 
     spin = client.post(
         f"/api/v1/meals/{session_id}/spin-wheel",

@@ -1,69 +1,141 @@
-# Hôm Nay Ăn Gì? — Family Meal Planner & Data/RecSys Platform
+# Hôm Nay Ăn Gì? — Family Meal Voting PWA & Data/RecSys Platform
 
-Ứng dụng **Mobile-first PWA** giúp gia đình điểm danh bữa ăn (Trưa / Tối), bình chọn thực đơn, quay vòng quay chọn món, và nhận thông báo Web Push tự động (iOS & Android) — đồng thời đóng vai trò **nguồn dữ liệu sống** cho hệ thống Data Engineering & Recommender System (Medallion Lakehouse, Feature Store, Champion–Challenger).
+A **mobile-first Progressive Web App (PWA)** designed for daily family meal planning—handling lunch/dinner check-ins, cook and eater role permissions, menu voting, a segmented meal wheel, and native Web Push notifications on **iOS 16.4+ and Android**.
 
-Xem chi tiết kiến trúc tại [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
-
----
-
-## Trạng thái Triển khai
-
-- [x] **Phase 1:** Monorepo, Mobile-first PWA (Vite + React + TS + Tailwind + Service Worker), FastAPI Backend, Schema Postgres/`pgvector` (tương thích SQLite local dev), Seed 80 món cơm nhà Việt, Thời tiết Open-Meteo, Lịch Âm/Dương VN, Native Web Push (VAPID), Mobile Touch Event Tracking → Redis Streams, GitHub Actions Cron.
-- [ ] **Phase 2:** Local DE Stack (Redpanda/Kafka + DLQ → MinIO Bronze → PySpark Silver → dbt Gold Star Schema → Airflow → Metabase).
-- [ ] **Phase 3:** Simulator 6–12 tháng + Data Drift, Feature Store, Challenger (LightGBM), Evidently AI, Shadow/Canary Rollout & Cloud Sync.
+Beyond everyday household use, the app also acts as a **live behavioral data source** for an end-to-end Data Engineering & Recommender System platform (Medallion Lakehouse, Feature Store, and Champion–Challenger modeling).
 
 ---
 
-## Cấu trúc Thư mục
+## Key Features (Phase 1 — Implemented)
+
+- **Cook & Eater Role Permissions:** Clearly shows who is cooking each meal (default cook or reassigned per session). The cook can:
+  - Announce the menu directly without starting a vote.
+  - Browse private contextual menu suggestions before deciding.
+  - Open family voting, then confirm the top-voted option or override with any dish/combo.
+- **Mobile-First UX & Themes:**
+  - Dedicated **Lunch** (warm terracotta) and **Dinner** (indigo/violet) themes with automatic slot defaults and dynamic `theme-color`.
+  - One-tap meal check-in: **Eating**, **Late** (preset slots or custom time picker), or **Not Eating**.
+  - **Segmented radial SVG meal wheel** for indecisive days, with anti-repetition weighting and direct "cook this" or "propose to vote" actions.
+- **Family-Friendly Auth:** Shared 4-digit family PIN (HMAC-signed token) and one-tap member selection persisted on the device.
+- **Contextual Recommendations (Champion v1):** Combines:
+  - Live weather context from **Open-Meteo** (no API key required).
+  - **Vietnamese Lunar & Solar calendar** (automatic Mùng 1 / Rằm vegetarian awareness and holidays).
+  - Recency decay to prevent repeating dishes across recent meals.
+  - Active-member vote preference centroids over **16-dimensional dish embeddings** (`pgvector` on PostgreSQL; JSON fallback on SQLite).
+- **80 Pre-Seeded Vietnamese Dishes:** Organized across four categories (`man`, `canh`, `xao`, `don`) with tags, prep time, vegetarian flag, spice level, and custom family dish creation.
+- **Native Web Push (VAPID) & Automated Cron:** Browser-native push notifications (with an iOS Safari *Add to Home Screen* install guide) triggered automatically by GitHub Actions at **09:30, 10:00, 15:30, and 16:00 (UTC+7)**.
+- **Mobile Touch Event Tracking:** Batched ingestion of touch interactions (`app_open`, `push_click`, `checkin_submit`, `menu_impression`, `card_dwell`, `card_swipe`, `scroll_depth`, `menu_tap`, `vote_cast`, `vote_change`, `wheel_spin`, `wheel_accept`, `cook_*`) persisted to the database and buffered to **Redis Streams** (`events:mobile:raw`).
+
+---
+
+## Implementation Roadmap
+
+- [x] **Phase 1 — Family App & Live Ingestion:** Monorepo, mobile-first PWA (Vite + React + TypeScript + Tailwind + Service Worker), FastAPI backend, PostgreSQL/`pgvector` schema (with SQLite local dev fallback), 80 seeded Vietnamese dishes, Open-Meteo weather, Vietnamese Lunar/Solar calendar, native Web Push (VAPID), touch event tracking to Redis Streams, and GitHub Actions cron workflows.
+- [ ] **Phase 2 — Local Data Engineering Stack:** Redpanda/Kafka + DLQ → MinIO (Bronze Parquet) → PySpark (Silver) → PostgreSQL DWH + dbt Core (Gold Star Schema & DQ tests) → Apache Airflow → Metabase BI dashboard.
+- [ ] **Phase 3 — RecSys & MLOps Loop:** 6–12 month household simulator with seasonal/preference data drift, offline/online Feature Store, LightGBM Challenger ranker, Evidently AI drift monitoring, Shadow/Canary rollout, and Cloud Sync.
+
+---
+
+## Architecture & Deployment
+
+- **Architecture Blueprint:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) *(Vietnamese)*
+- **Free-Tier Cloud Deploy Guide:** [docs/DEPLOY_GUIDE.md](docs/DEPLOY_GUIDE.md) *(Vietnamese)*
+
+The Phase 1 production architecture runs on free-tier cloud services:
+
+| Layer | Service |
+| :--- | :--- |
+| **Frontend PWA** | Vercel (`apps/pwa`, Vite static build) |
+| **Backend API** | Render (Docker, `render.yaml`, FastAPI + Uvicorn) |
+| **Database & Vectors** | Neon or Supabase (PostgreSQL + `pgvector`) |
+| **Event Stream Buffer** | Upstash Redis (Redis Streams: `events:mobile:raw`) |
+| **Scheduled Push Jobs** | GitHub Actions (`.github/workflows/meal-notifications.yml`) |
+
+---
+
+## Repository Structure
 
 ```text
-cooking/
-├── docs/ARCHITECTURE.md        # Bản thiết kế kiến trúc tổng thể
+meal-voting-PWA/
 ├── apps/
-│   ├── api/                    # FastAPI Backend + RecSys Champion v1 + Web Push + Seed 80 món
-│   └── pwa/                    # Mobile-first PWA (Vite + React + TypeScript + Tailwind)
-├── .github/workflows/          # Cron gửi thông báo bữa ăn (9:30, 10:00, 15:30, 16:00 VN)
-├── docker-compose.dev.yml      # Postgres (pgvector) + Redis + API + PWA cho local dev
-└── .env.example                # Mẫu biến môi trường Cloud & Local
+│   ├── api/                         # FastAPI backend, RecSys Champion v1, Web Push, 80-dish seed & tests
+│   └── pwa/                         # Mobile-first PWA (Vite + React + TypeScript + Tailwind + SW)
+├── docs/
+│   ├── ARCHITECTURE.md              # Full hybrid architecture blueprint
+│   └── DEPLOY_GUIDE.md              # Step-by-step free-tier cloud deployment guide
+├── scripts/
+│   ├── generate_deploy_secrets.py   # Generates APP_SECRET_KEY, CRON_SECRET, and VAPID keypair
+│   └── start-local.ps1              # Helper script to start local dev services on Windows
+├── .github/workflows/
+│   └── meal-notifications.yml       # Scheduled Web Push triggers (09:30, 10:00, 15:30, 16:00 VN)
+├── docker-compose.dev.yml           # Local stack: Postgres (pgvector) + Redis + API + PWA
+├── render.yaml                      # Render Blueprint for backend deployment
+└── .env.example                     # Environment variable template
 ```
 
 ---
 
-## Chạy Local Nhanh (Không cần cài Docker)
+## Quick Start
 
-### 1. Chạy Backend (`apps/api`)
-```powershell
-cd c:\cooking\apps\api
-C:\Users\Admin\AppData\Local\Python\bin\python.exe -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\uvicorn.exe app.main:app --reload --port 8000
+### Option 1: Local Development (No Docker Required)
+
+**1. Start the Backend (`apps/api`)**
+
+```bash
+cd apps/api
+python -m venv .venv
+
+# Windows (PowerShell)
+.\.venv\Scripts\Activate.ps1
+# macOS / Linux
+# source .venv/bin/activate
+
+pip install -r requirements.txt
+uvicorn app.main:app --reload --port 8000
 ```
-- Mặc định dùng SQLite (`cooking_dev.db`) và tự động seed `family_main` (4 thành viên: Ba, Mẹ, Anh, Em + 80 món Việt + mã PIN mặc định `1234`).
-- Swagger API Docs: `http://localhost:8000/docs`
 
-### 2. Chạy Frontend PWA (`apps/pwa`)
-```powershell
-cd c:\cooking\apps\pwa
+- Uses SQLite (`cooking_dev.db`) by default and automatically seeds `family_main` (4 members: Ba, Mẹ, Anh, Em + 80 Vietnamese dishes).
+- Default PIN for **local development only**: `1234` (change `FAMILY_PIN` before deploying to production).
+- Interactive API docs: `http://localhost:8000/docs`
+
+**2. Start the Frontend PWA (`apps/pwa`)**
+
+```bash
+cd apps/pwa
 npm install
 npm run dev
 ```
-- Mở trình duyệt mobile view tại `http://localhost:5173`.
-- Nhập PIN mặc định: `1234`.
 
-### 3. Hoặc chạy bằng Docker Compose (kèm Postgres `pgvector` + Redis)
-```powershell
-copy .env.example .env
+- Open `http://localhost:5173` in a mobile viewport or phone browser on the same network.
+- Enter the local dev PIN (`1234`) and pick a family member.
+
+### Option 2: Docker Compose (with PostgreSQL `pgvector` + Redis)
+
+```bash
+cp .env.example .env
 docker compose -f docker-compose.dev.yml up --build
 ```
 
 ---
 
-## Chạy Kiểm thử (Tests & Build)
+## Testing & Build
 
-```powershell
-# Backend pytest
-c:\cooking\apps\api\.venv\Scripts\pytest.exe c:\cooking\apps\api\tests -v
+```bash
+# Backend unit & integration tests
+pytest apps/api/tests -v
 
-# Frontend TypeScript + Vite production build
-cd c:\cooking\apps\pwa && npm run build
+# Frontend TypeScript check & Vite production build
+cd apps/pwa && npm run build
 ```
+
+---
+
+## Generating Production Secrets
+
+Before deploying Phase 1 to the cloud, generate fresh secret keys and a VAPID keypair (do not commit the output):
+
+```bash
+python scripts/generate_deploy_secrets.py
+```
+
+This prints `APP_SECRET_KEY`, `CRON_SECRET`, `VAPID_PUBLIC_KEY`, and `VAPID_PRIVATE_KEY` ready for Render and GitHub Actions Secrets.

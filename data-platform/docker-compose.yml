@@ -135,6 +135,30 @@ services:
       DWH_DATABASE_URL: postgresql+psycopg://${DWH_USER:-dwh}:${DWH_PASSWORD:-dwh_dev_password}@postgres-dwh:5432/${DWH_DB:-cooking_dwh}
     command: ["python", "-m", "ingestion.kafka_to_bronze"]
 
+  spark-silver:
+    profiles: ["spark"]
+    build:
+      context: ./spark
+      dockerfile: Dockerfile
+    container_name: cooking_spark_silver
+    depends_on:
+      minio-init:
+        condition: service_completed_successfully
+      postgres-dwh:
+        condition: service_healthy
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      MINIO_ENDPOINT: http://minio:9000
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-minioadmin}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-minioadmin123}
+      MINIO_BRONZE_BUCKET: ${MINIO_BRONZE_BUCKET:-bronze}
+      MINIO_SILVER_BUCKET: ${MINIO_SILVER_BUCKET:-silver}
+      DWH_DATABASE_URL: postgresql+psycopg://${DWH_USER:-dwh}:${DWH_PASSWORD:-dwh_dev_password}@postgres-dwh:5432/${DWH_DB:-cooking_dwh}
+    command: ["python", "-m", "spark.bronze_to_silver"]
+    restart: "no"
+
 volumes:
   redpanda_data:
   minio_data:

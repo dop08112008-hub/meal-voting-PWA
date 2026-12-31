@@ -58,6 +58,23 @@ python -m ingestion.context_snapshots --dry-run
 
 ---
 
+## Step 2.2 — Silver Layer (On-Demand PySpark)
+
+Transforms Bronze Parquet (`minio/bronze/mobile_events/...`) + optional weather/lunar snapshots into deduplicated, VN-timezone-normalized Silver Parquet (`minio/silver/mobile_events/...`) and idempotently upserts `silver.mobile_events` + `silver.session_metrics` in PostgreSQL DWH:
+
+```powershell
+# Build once
+docker compose -f data-platform\docker-compose.yml --profile spark build spark-silver
+
+# Run on-demand (all Bronze dates)
+docker compose -f data-platform\docker-compose.yml --profile spark run --rm spark-silver
+
+# Or filter a single date partition
+docker compose -f data-platform\docker-compose.yml --profile spark run --rm spark-silver python -m spark.bronze_to_silver --date 2026-12-31
+```
+
+---
+
 ## Run Unit Tests (No Docker Required)
 
 ```powershell

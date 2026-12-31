@@ -354,3 +354,46 @@ def test_normalize_database_url_and_cors_trailing_slash():
 
     s = Settings(cors_origins="https://my-app.vercel.app/, http://localhost:5173/ ")
     assert s.cors_origin_list == ["https://my-app.vercel.app", "http://localhost:5173"]
+
+
+def test_cross_household_event_ingestion_rejected(client: TestClient):
+    headers = _auth_headers(client)
+
+    bad = client.post(
+        "/api/v1/events/batch",
+        json={
+            "events": [
+                {
+                    "event_id": "ev-cross-household-001",
+                    "household_id": "sim_benchmark",
+                    "member_id": "member_anh",
+                    "session_id": "sess-cross-1",
+                    "event_type": "app_open",
+                    "device_os": "android",
+                    "model_variant": "champion_v1",
+                    "schema_version": "1.0",
+                    "client_ts": "2026-12-31T10:00:00+07:00",
+                    "payload": {},
+                }
+            ]
+        },
+        headers=headers,
+    )
+    assert bad.status_code == 403
+
+
+def test_db_pool_defaults_and_sqlite_engine_build():
+    from app.core.config import Settings
+    from app.db.session import _build_engine
+
+    s = Settings()
+    assert s.db_pool_size == 3
+    assert s.db_max_overflow == 2
+    assert s.db_pool_timeout == 15
+    assert s.db_pool_recycle == 300
+    assert s.redis_max_connections == 4
+    assert s.redis_retry_cooldown_sec == 30
+
+    sqlite_eng = _build_engine("sqlite:///:memory:", s)
+    assert sqlite_eng.dialect.name == "sqlite"
+    sqlite_eng.dispose()

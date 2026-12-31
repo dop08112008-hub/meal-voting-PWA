@@ -11,6 +11,101 @@ export const API_BASE_URL = configuredApiUrl
     ? ""
     : "http://localhost:8000";
 
+export class ApiError extends Error {
+  status?: number;
+
+  constructor(message: string, status?: number) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
+
+const REQUEST_TIMEOUT_MS = 45_000;
+const WAKE_HINT_DELAY_MS = 2_500;
+const GET_RETRY_DELAYS_MS = [2_000, 4_000];
+const RETRYABLE_STATUSES = new Set([502, 503, 504]);
+
+type WakeListener = (waking: boolean) => void;
+const wakeListeners = new Set<WakeListener>();
+let activeWakingCount = 0;
+
+function notifyWakeListeners() {
+  const waking = activeWakingCount > 0;
+  for (const listener of wakeListeners) {
+    listener(waking);
+  }
+}
+
+function beginWakeSignal(): () => void {
+  let released = false;
+  activeWakingCount += 1;
+  if (activeWakingCount === 1) {
+    notifyWakeListeners();
+  }
+  return () => {
+    if (released) return;
+    released = true;
+    activeWakingCount = Math.max(0, activeWakingCount - 1);
+    if (activeWakingCount === 0) {
+      notifyWakeListeners();
+    }
+  };
+}
+
+export function subscribeServerWake(listener: WakeListener): () => void {
+  wakeListeners.add(listener);
+  listener(activeWakingCount > 0);
+  return () => {
+    wakeListeners.delete(listener);
+  };
+}
+
+function waitMs(ms: number, signal?: AbortSignal | null): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new DOMException("Aborted", "AbortError"));
+    };
+    if (signal) {
+      if (signal.aborted) {
+        onAbort();
+        return;
+      }
+      signal.addEventListener("abort", onAbort, { once: true });
+    }
+  });
+}
+
+function isLocalTarget(url: string): boolean {
+  if (!url) return true;
+  return /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(url);
+}
+
+function buildTimeoutSignal(outerSignal?: AbortSignal | null) {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const onOuterAbort = () => controller.abort();
+  if (outerSignal) {
+    if (outerSignal.aborted) {
+      controller.abort();
+    } else {
+      outerSignal.addEventListener("abort", onOuterAbort, { once: true });
+    }
+  }
+  return {
+    signal: controller.signal,
+    cleanup: () => {
+      clearTimeout(timeoutId);
+      outerSignal?.removeEventListener("abort", onOuterAbort);
+    },
+  };
+}
+
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const token = getFamilyToken();
   const headers: Record<string, string> = {
@@ -21,38 +116,79 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     headers["X-Family-Token"] = token;
   }
 
-  let resp: Response;
-  try {
-    resp = await fetch(`${API_BASE_URL}${path}`, {
-      ...init,
-      headers,
-    });
-  } catch {
-    const target = API_BASE_URL || "http://127.0.0.1:8000";
-    throw new Error(
-      `Không kết nối được server (${target}). Kiểm tra backend đang chạy, biến VITE_API_BASE_URL hoặc CORS_ORIGINS.`
-    );
-  }
+  const method = (init.method || "GET").toUpperCase();
+  const isIdempotentGet = method === "GET";
+  const maxAttempts = isIdempotentGet ? GET_RETRY_DELAYS_MS.length + 1 : 1;
 
-  if (!resp.ok) {
-    let msg = `Lỗi ${resp.status}`;
-    let hasDetail = false;
-    try {
-      const data = await resp.json();
-      if (data?.detail) {
-        msg = String(data.detail);
-        hasDetail = true;
+  let releaseWake: (() => void) | null = null;
+  const markWaking = () => {
+    if (!releaseWake) {
+      releaseWake = beginWakeSignal();
+    }
+  };
+  const wakeTimer = setTimeout(markWaking, WAKE_HINT_DELAY_MS);
+
+  try {
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      const { signal, cleanup } = buildTimeoutSignal(init.signal);
+      let resp: Response;
+      try {
+        resp = await fetch(`${API_BASE_URL}${path}`, {
+          ...init,
+          headers,
+          signal,
+        });
+      } catch (err) {
+        cleanup();
+        if (init.signal?.aborted) {
+          throw err;
+        }
+        if (attempt < maxAttempts - 1) {
+          markWaking();
+          await waitMs(GET_RETRY_DELAYS_MS[attempt], init.signal);
+          continue;
+        }
+        const target = API_BASE_URL || "http://127.0.0.1:8000";
+        throw new ApiError(
+          `Không kết nối được server (${target}). Nếu dùng Render gói miễn phí, máy chủ có thể đang thức dậy—hãy thử lại sau vài giây.`
+        );
       }
-    } catch {
-      // ignore non-json error body
+      cleanup();
+
+      if (RETRYABLE_STATUSES.has(resp.status) && attempt < maxAttempts - 1) {
+        markWaking();
+        await waitMs(GET_RETRY_DELAYS_MS[attempt], init.signal);
+        continue;
+      }
+
+      if (!resp.ok) {
+        let msg = `Lỗi ${resp.status}`;
+        let hasDetail = false;
+        try {
+          const data = await resp.json();
+          if (data?.detail) {
+            msg = String(data.detail);
+            hasDetail = true;
+          }
+        } catch {
+          // ignore non-json error body
+        }
+        if (!hasDetail && resp.status >= 500) {
+          msg = isLocalTarget(API_BASE_URL)
+            ? "Không kết nối được Backend FastAPI (cổng 8000). Hãy bật backend bằng scripts\\start-local.ps1 hoặc uvicorn cổng 8000."
+            : "Máy chủ đang tạm bận hoặc đang thức dậy sau chế độ ngủ (Render). Vui lòng thử lại sau vài giây.";
+        }
+        throw new ApiError(msg, resp.status);
+      }
+      return resp.json() as Promise<T>;
     }
-    if (!hasDetail && resp.status >= 500) {
-      msg =
-        "Không kết nối được Backend FastAPI (cổng 8000). Hãy bật backend bằng scripts\\start-local.ps1 hoặc uvicorn cổng 8000.";
+    throw new ApiError("Không kết nối được máy chủ. Vui lòng thử lại.");
+  } finally {
+    clearTimeout(wakeTimer);
+    if (releaseWake) {
+      (releaseWake as () => void)();
     }
-    throw new Error(msg);
   }
-  return resp.json() as Promise<T>;
 }
 
 export const api = {

@@ -1,9 +1,10 @@
 from collections.abc import Generator
+from typing import Optional
 
 from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
-from app.core.config import get_settings
+from app.core.config import Settings, get_settings
 
 
 class Base(DeclarativeBase):
@@ -20,14 +21,22 @@ def normalize_database_url(url: str) -> str:
     return cleaned
 
 
-def _build_engine(database_url: str):
+def _build_engine(database_url: str, cfg: Optional[Settings] = None):
     normalized = normalize_database_url(database_url)
-    connect_args = {}
+    effective_cfg = cfg or get_settings()
     if normalized.startswith("sqlite"):
-        connect_args = {"check_same_thread": False}
+        return create_engine(
+            normalized,
+            connect_args={"check_same_thread": False},
+            pool_pre_ping=True,
+            future=True,
+        )
     return create_engine(
         normalized,
-        connect_args=connect_args,
+        pool_size=effective_cfg.db_pool_size,
+        max_overflow=effective_cfg.db_max_overflow,
+        pool_timeout=effective_cfg.db_pool_timeout,
+        pool_recycle=effective_cfg.db_pool_recycle,
         pool_pre_ping=True,
         future=True,
     )

@@ -1,0 +1,7 @@
+pydantic>=2.10.0
+SQLAlchemy>=2.0.36
+redis>=5.2.0
+pyarrow>=18.0.0
+lightgbm>=4.5.0
+evidently>=0.6.0
+pytest>=8.3.0

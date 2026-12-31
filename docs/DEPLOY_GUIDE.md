@@ -28,12 +28,12 @@ git push -u origin main
    ```sql
    CREATE EXTENSION IF NOT EXISTS vector;
    ```
-3. Copy chuỗi **Connection string** dạng `postgresql://...` (đã có `sslmode=require`). Backend sẽ tự chuẩn hóa sang driver `postgresql+psycopg://` khi khởi động.
+3. Copy chuỗi **Pooled Connection string** (Neon `-pooler` hostname, dạng `postgresql://...-pooler.../neondb?sslmode=require`) để tránh hết slot kết nối free-tier khi Render khởi động hoặc cron chạy. Backend tự chuẩn hóa sang driver `postgresql+psycopg://` và giới hạn pool mặc định (`DB_POOL_SIZE=3`, `DB_MAX_OVERFLOW=2`).
 
 ### Cách B: Supabase
 1. Đăng nhập [supabase.com](https://supabase.com) → **New project** (Region Singapore).
 2. Vào **SQL Editor**, chạy `CREATE EXTENSION IF NOT EXISTS vector;`.
-3. Vào **Project Settings → Database → Connection string (URI)** → copy URI (nên dùng Session Pooler port `5432` hoặc `6543` nếu mạng IPv4 trên Render).
+3. Vào **Project Settings → Database → Connection string (URI)** → chọn **Session Pooler** (port `5432`, tránh dùng Direct connection vì giới hạn slot và IPv4 trên Render). Không dùng Transaction Pooler với prepared statements nếu driver không cấu hình tắt.
 
 ---
 
@@ -71,7 +71,7 @@ Script in ra 4 khóa: `APP_SECRET_KEY`, `CRON_SECRET`, `VAPID_PUBLIC_KEY`, `VAPI
    `https://<ten-app>.onrender.com/api/v1/health`
    → Thấy `{"status": "ok", "dish_count": 80, "member_count": 4, "db_dialect": "postgresql"}` là thành công!
 
-> **Mẹo Free-tier Render:** Gói Free tự ngủ sau 15 phút không có truy cập; lần mở đầu mất ~30 giây để thức dậy (khi người nhà bấm thông báo hoặc Cron gọi trước lúc 9h30/15h30 sẽ giúp server ấm sẵn).
+> **Mẹo Free-tier Render:** Gói Free tự ngủ sau 15 phút không có truy cập; lần mở đầu mất ~20–30 giây để thức dậy. Workflow `.github/workflows/meal-notifications.yml` đã đặt lịch sớm 2 phút (`09:28`, `09:58`, `15:28`, `15:58` VN), kèm bước ping `/api/v1/health` và timeout 90s/retry tự động. Trên PWA cũng đã có banner `"Đang đánh thức máy chủ…"` và tự retry các request `GET`.
 
 ---
 

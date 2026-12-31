@@ -1,0 +1,12 @@
+cooking_dwh:
+  target: dev
+  outputs:
+    dev:
+      type: postgres
+      host: "{{ env_var('DWH_HOST', 'localhost') }}"
+      port: "{{ env_var('DWH_PORT', '5433') | as_number }}"
+      user: "{{ env_var('DWH_USER', 'dwh') }}"
+      password: "{{ env_var('DWH_PASSWORD', 'dwh_dev_password') }}"
+      dbname: "{{ env_var('DWH_DB', 'cooking_dwh') }}"
+      schema: public
+      threads: 2

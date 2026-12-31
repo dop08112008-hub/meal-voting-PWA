@@ -1,0 +1,27 @@
+select
+    event_id,
+    household_id,
+    member_id,
+    session_id,
+    meal_session_id,
+    event_type,
+    device_os,
+    model_variant,
+    schema_version,
+    event_ts_vn,
+    event_date,
+    event_hour,
+    meal_slot_inferred,
+    dwell_ms,
+    session_dwell_ms,
+    scroll_depth_pct,
+    menu_id,
+    weather_bucket,
+    is_vegetarian_day,
+    lunar_day,
+    lunar_month,
+    holiday_name,
+    payload,
+    processed_at
+from {{ source('silver', 'mobile_events') }}
+where household_id in ('family_main', 'sim_benchmark')

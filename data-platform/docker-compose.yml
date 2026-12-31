@@ -159,6 +159,24 @@ services:
     command: ["python", "-m", "spark.bronze_to_silver"]
     restart: "no"
 
+  dbt-gold:
+    profiles: ["dbt"]
+    build:
+      context: ./dbt
+      dockerfile: Dockerfile
+    container_name: cooking_dbt_gold
+    depends_on:
+      postgres-dwh:
+        condition: service_healthy
+    environment:
+      DWH_HOST: postgres-dwh
+      DWH_PORT: "5432"
+      DWH_USER: ${DWH_USER:-dwh}
+      DWH_PASSWORD: ${DWH_PASSWORD:-dwh_dev_password}
+      DWH_DB: ${DWH_DB:-cooking_dwh}
+    command: ["dbt", "build"]
+    restart: "no"
+
 volumes:
   redpanda_data:
   minio_data:

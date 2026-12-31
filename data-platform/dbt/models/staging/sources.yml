@@ -1,0 +1,25 @@
+version: 2
+
+sources:
+  - name: silver
+    schema: silver
+    description: "Cleaned, deduplicated, VN-timezone-normalized events from PySpark Silver layer."
+    tables:
+      - name: mobile_events
+        description: "Deduplicated mobile touch events enriched with weather and lunar snapshots."
+        loaded_at_field: processed_at
+        freshness:
+          warn_after: { count: 48, period: hour }
+          error_after: { count: 168, period: hour }
+      - name: session_metrics
+        description: "Aggregated per-session behavioral metrics."
+
+  - name: raw
+    schema: raw
+    description: "Operational Cloud Postgres landing tables (populated by periodic sync job)."
+    tables:
+      - name: app_members
+      - name: app_dishes
+      - name: app_meal_sessions
+      - name: app_meal_checkins
+      - name: app_menu_votes

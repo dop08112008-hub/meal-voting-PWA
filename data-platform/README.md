@@ -75,6 +75,20 @@ docker compose -f data-platform\docker-compose.yml --profile spark run --rm spar
 
 ---
 
+## Step 2.3 — Gold Star Schema & Data Quality (`dbt Core`)
+
+Builds 5 Gold dimensions (`dim_member`, `dim_dish`, `dim_menu_combo`, `dim_date_lunar`, `dim_weather`), 5 Gold facts (`fact_touch_event`, `fact_meal_checkin`, `fact_menu_vote`, `fact_meal_outcome`, `fact_rec_serving_log`), schema DQ tests, and custom household isolation / Silver-to-Gold parity tests:
+
+```powershell
+# Build once
+docker compose -f data-platform\docker-compose.yml --profile dbt build dbt-gold
+
+# Build models + run all DQ tests
+docker compose -f data-platform\docker-compose.yml --profile dbt run --rm dbt-gold dbt build
+```
+
+---
+
 ## Run Unit Tests (No Docker Required)
 
 ```powershell

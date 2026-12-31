@@ -1,0 +1,117 @@
+version: 2
+
+models:
+  - name: dim_member
+    columns:
+      - name: member_key
+        tests: [unique, not_null]
+      - name: household_id
+        tests:
+          - not_null
+          - accepted_values:
+              values: ["family_main", "sim_benchmark"]
+      - name: member_id
+        tests: [not_null]
+
+  - name: dim_dish
+    columns:
+      - name: dish_key
+        tests: [unique, not_null]
+      - name: household_id
+        tests:
+          - not_null
+          - accepted_values:
+              values: ["family_main", "sim_benchmark"]
+
+  - name: dim_menu_combo
+    columns:
+      - name: menu_combo_key
+        tests: [unique, not_null]
+      - name: household_id
+        tests:
+          - not_null
+          - accepted_values:
+              values: ["family_main", "sim_benchmark"]
+
+  - name: dim_date_lunar
+    columns:
+      - name: event_date
+        tests: [unique, not_null]
+
+  - name: dim_weather
+    columns:
+      - name: weather_bucket
+        tests:
+          - unique
+          - not_null
+          - accepted_values:
+              values: ["hot", "rainy_cool", "mild"]
+
+  - name: fact_touch_event
+    columns:
+      - name: event_id
+        tests: [unique, not_null]
+      - name: household_id
+        tests:
+          - not_null
+          - accepted_values:
+              values: ["family_main", "sim_benchmark"]
+      - name: weather_bucket
+        tests:
+          - not_null
+          - accepted_values:
+              values: ["hot", "rainy_cool", "mild"]
+          - relationships:
+              to: ref('dim_weather')
+              field: weather_bucket
+      - name: meal_slot_inferred
+        tests:
+          - not_null
+          - accepted_values:
+              values: ["lunch", "dinner"]
+      - name: event_date
+        tests:
+          - not_null
+          - relationships:
+              to: ref('dim_date_lunar')
+              field: event_date
+
+  - name: fact_meal_checkin
+    columns:
+      - name: checkin_key
+        tests: [unique, not_null]
+      - name: household_id
+        tests:
+          - not_null
+          - accepted_values:
+              values: ["family_main", "sim_benchmark"]
+
+  - name: fact_menu_vote
+    columns:
+      - name: vote_key
+        tests: [unique, not_null]
+      - name: household_id
+        tests:
+          - not_null
+          - accepted_values:
+              values: ["family_main", "sim_benchmark"]
+
+  - name: fact_meal_outcome
+    columns:
+      - name: outcome_key
+        tests: [unique, not_null]
+      - name: household_id
+        tests:
+          - not_null
+          - accepted_values:
+              values: ["family_main", "sim_benchmark"]
+
+  - name: fact_rec_serving_log
+    columns:
+      - name: serving_key
+        tests: [unique, not_null]
+      - name: household_id
+        tests:
+          - not_null
+          - accepted_values:
+              values: ["family_main", "sim_benchmark"]

@@ -31,8 +31,8 @@ Beyond everyday household use, the app also acts as a **live behavioral data sou
 ## Implementation Roadmap
 
 - [x] **Phase 1 — Family App & Live Ingestion:** Monorepo, mobile-first PWA (Vite + React + TypeScript + Tailwind + Service Worker), FastAPI backend, PostgreSQL/`pgvector` schema (with SQLite local dev fallback), 80 seeded Vietnamese dishes, Open-Meteo weather, Vietnamese Lunar/Solar calendar, native Web Push (VAPID), touch event tracking to Redis Streams, and GitHub Actions cron workflows.
-- [ ] **Phase 2 — Local Data Engineering Stack:** Redpanda/Kafka + DLQ → MinIO (Bronze Parquet) → PySpark (Silver) → PostgreSQL DWH + dbt Core (Gold Star Schema & DQ tests) → Apache Airflow → Metabase BI dashboard.
-- [ ] **Phase 3 — RecSys & MLOps Loop:** 6–12 month household simulator with seasonal/preference data drift, offline/online Feature Store, LightGBM Challenger ranker, Evidently AI drift monitoring, Shadow/Canary rollout, and Cloud Sync.
+- [x] **Phase 2 — Local Data Engineering Stack:** Redpanda/Kafka + DLQ → MinIO (Bronze Parquet) → PySpark (Silver) → PostgreSQL DWH + dbt Core (Gold Star Schema & DQ tests) → Apache Airflow DAGs → Metabase BI queries.
+- [x] **Phase 3 — RecSys & MLOps Loop:** 6–12 month `sim_benchmark` household simulator with seasonal/preference data drift, causal offline/online Feature Store, Challenger ranker (LightGBM / L2 fallback) with promotion gate (`Recall@3`, `NDCG@3`, `MRR`), PSI/override drift monitoring (optional Evidently AI), and safe version-gated Cloud Sync.
 
 ---
 
@@ -60,6 +60,8 @@ meal-voting-PWA/
 ├── apps/
 │   ├── api/                         # FastAPI backend, RecSys Champion v1, Web Push, 80-dish seed & tests
 │   └── pwa/                         # Mobile-first PWA (Vite + React + TypeScript + Tailwind + SW)
+├── data-platform/                   # Phase 2: Redpanda, MinIO, PySpark Silver, dbt Gold, Airflow DAGs & Metabase SQL
+├── ml/                              # Phase 3: sim_benchmark simulator, Feature Store, Challenger ranker, Drift & Cloud Sync
 ├── docs/
 │   ├── ARCHITECTURE.md              # Full hybrid architecture blueprint
 │   └── DEPLOY_GUIDE.md              # Step-by-step free-tier cloud deployment guide

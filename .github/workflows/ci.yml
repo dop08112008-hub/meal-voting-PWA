@@ -30,6 +30,9 @@ jobs:
       - name: Run data-platform ingestion pytest
         run: pytest data-platform/tests -v
 
+      - name: Run ML & RecSys pytest
+        run: pytest ml/tests -v
+
   pwa-build:
     runs-on: ubuntu-latest
     defaults:

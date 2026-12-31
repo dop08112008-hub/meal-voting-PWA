@@ -89,6 +89,23 @@ docker compose -f data-platform\docker-compose.yml --profile dbt run --rm dbt-go
 
 ---
 
+## Step 2.4 — Orchestration & BI (`Apache Airflow` + `Metabase`)
+
+- **Airflow DAGs** (`airflow/dags/`):
+  - `cooking_lakehouse_daily`: `drain_redis_to_kafka` → `write_kafka_to_bronze` → `capture_context_snapshots` → `run_pyspark_silver` → `run_dbt_gold_build` → `run_drift_check` (23:00 VN daily).
+  - `cooking_ml_retrain`: `build_feature_store` → `train_and_evaluate_challenger` → `shadow_canary_cloud_sync` (manual / drift-triggered).
+- **Metabase BI Queries** (`metabase/queries.sql`): Ready-to-paste SQL for eating habits & late arrivals, weather/lunar preferences, acceptance vs. cook override rate, and Champion vs. Challenger KPIs (all strictly isolated by `household_id`).
+
+```powershell
+# Optional Airflow UI (http://localhost:8081)
+docker compose -f data-platform\docker-compose.yml --profile orchestration up -d
+
+# Optional Metabase BI UI (http://localhost:3000, connect to postgres-dwh:5432 / cooking_dwh)
+docker compose -f data-platform\docker-compose.yml --profile bi up -d
+```
+
+---
+
 ## Run Unit Tests (No Docker Required)
 
 ```powershell

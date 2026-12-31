@@ -9,7 +9,8 @@ models:
         tests:
           - not_null
           - accepted_values:
-              values: ["family_main", "sim_benchmark"]
+              arguments:
+                values: ["family_main", "sim_benchmark"]
       - name: member_id
         tests: [not_null]
 
@@ -21,7 +22,8 @@ models:
         tests:
           - not_null
           - accepted_values:
-              values: ["family_main", "sim_benchmark"]
+              arguments:
+                values: ["family_main", "sim_benchmark"]
 
   - name: dim_menu_combo
     columns:
@@ -31,7 +33,8 @@ models:
         tests:
           - not_null
           - accepted_values:
-              values: ["family_main", "sim_benchmark"]
+              arguments:
+                values: ["family_main", "sim_benchmark"]
 
   - name: dim_date_lunar
     columns:
@@ -45,7 +48,8 @@ models:
           - unique
           - not_null
           - accepted_values:
-              values: ["hot", "rainy_cool", "mild"]
+              arguments:
+                values: ["hot", "rainy_cool", "mild"]
 
   - name: fact_touch_event
     columns:
@@ -55,26 +59,31 @@ models:
         tests:
           - not_null
           - accepted_values:
-              values: ["family_main", "sim_benchmark"]
+              arguments:
+                values: ["family_main", "sim_benchmark"]
       - name: weather_bucket
         tests:
           - not_null
           - accepted_values:
-              values: ["hot", "rainy_cool", "mild"]
+              arguments:
+                values: ["hot", "rainy_cool", "mild"]
           - relationships:
-              to: ref('dim_weather')
-              field: weather_bucket
+              arguments:
+                to: ref('dim_weather')
+                field: weather_bucket
       - name: meal_slot_inferred
         tests:
           - not_null
           - accepted_values:
-              values: ["lunch", "dinner"]
+              arguments:
+                values: ["lunch", "dinner"]
       - name: event_date
         tests:
           - not_null
           - relationships:
-              to: ref('dim_date_lunar')
-              field: event_date
+              arguments:
+                to: ref('dim_date_lunar')
+                field: event_date
 
   - name: fact_meal_checkin
     columns:
@@ -84,7 +93,8 @@ models:
         tests:
           - not_null
           - accepted_values:
-              values: ["family_main", "sim_benchmark"]
+              arguments:
+                values: ["family_main", "sim_benchmark"]
 
   - name: fact_menu_vote
     columns:
@@ -94,7 +104,8 @@ models:
         tests:
           - not_null
           - accepted_values:
-              values: ["family_main", "sim_benchmark"]
+              arguments:
+                values: ["family_main", "sim_benchmark"]
 
   - name: fact_meal_outcome
     columns:
@@ -104,7 +115,8 @@ models:
         tests:
           - not_null
           - accepted_values:
-              values: ["family_main", "sim_benchmark"]
+              arguments:
+                values: ["family_main", "sim_benchmark"]
 
   - name: fact_rec_serving_log
     columns:
@@ -114,4 +126,5 @@ models:
         tests:
           - not_null
           - accepted_values:
-              values: ["family_main", "sim_benchmark"]
+              arguments:
+                values: ["family_main", "sim_benchmark"]

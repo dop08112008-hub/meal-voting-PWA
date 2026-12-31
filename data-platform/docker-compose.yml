@@ -177,7 +177,37 @@ services:
     command: ["dbt", "build"]
     restart: "no"
 
+  airflow:
+    profiles: ["orchestration"]
+    image: apache/airflow:2.10.4-python3.12
+    container_name: cooking_airflow
+    environment:
+      AIRFLOW__CORE__LOAD_EXAMPLES: "False"
+      AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "True"
+      AIRFLOW__WEBSERVER__EXPOSE_CONFIG: "False"
+    ports:
+      - "8081:8080"
+    volumes:
+      - ./airflow/dags:/opt/airflow/dags:ro
+      - ./dbt:/opt/airflow/dbt:ro
+    command: standalone
+
+  metabase:
+    profiles: ["bi"]
+    image: metabase/metabase:v0.52.8
+    container_name: cooking_metabase
+    depends_on:
+      postgres-dwh:
+        condition: service_healthy
+    environment:
+      JAVA_OPTS: "-Xmx512m"
+    ports:
+      - "3000:3000"
+    volumes:
+      - metabase_data:/metabase-data
+
 volumes:
   redpanda_data:
   minio_data:
   dwh_pgdata:
+  metabase_data:

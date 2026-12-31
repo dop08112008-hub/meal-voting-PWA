@@ -18,8 +18,16 @@ class Settings(BaseSettings):
     cron_secret: str = "dev-cron-secret-change-in-prod"
 
     database_url: str = "sqlite:///./cooking_dev.db"
+    db_pool_size: int = 3
+    db_max_overflow: int = 2
+    db_pool_timeout: int = 15
+    db_pool_recycle: int = 300
+
     redis_url: str = ""
     redis_stream_key: str = "events:mobile:raw"
+    redis_socket_timeout: float = 2.0
+    redis_max_connections: int = 4
+    redis_retry_cooldown_sec: int = 30
 
     weather_city: str = "TP. Hồ Chí Minh"
     weather_lat: float = 10.8231

@@ -26,3 +26,6 @@ apps/pwa/.vite/
 Thumbs.db
 .vscode/
 .idea/
+
+# Local CV / Portfolio Exports
+docs/cv/

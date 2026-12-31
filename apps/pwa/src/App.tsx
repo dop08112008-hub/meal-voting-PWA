@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { BottomTabBar, type AppTab } from "./components/BottomTabBar";
 import { IosInstallBanner } from "./components/IosInstallBanner";
 import { OnboardingGate } from "./components/OnboardingGate";
-import { api } from "./lib/api";
+import { api, ApiError, subscribeServerWake } from "./lib/api";
 import { isStandalonePwa, registerServiceWorker } from "./lib/push";
 import {
   clearFamilyAuth,
@@ -21,14 +21,33 @@ function getDefaultSlot(): "lunch" | "dinner" {
   return new Date().getHours() < 13 ? "lunch" : "dinner";
 }
 
+function ServerWakeBanner({ isDinner }: { isDinner: boolean }) {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className={`sticky top-0 z-50 px-3 py-2 text-center text-xs font-medium backdrop-blur ${
+        isDinner
+          ? "bg-indigo-950/90 text-indigo-100 border-b border-indigo-400/30"
+          : "bg-amber-50/95 text-amber-900 border-b border-amber-200"
+      }`}
+    >
+      Đang đánh thức máy chủ… (lần đầu có thể mất 20–30 giây)
+    </div>
+  );
+}
+
 export default function App() {
   const [hasToken, setHasToken] = useState<boolean>(() => Boolean(getFamilyToken()));
   const [members, setMembers] = useState<Member[]>([]);
   const [member, setMember] = useState<Member | null>(() => getSelectedMember());
   const [activeTab, setActiveTab] = useState<AppTab>("today");
   const [slot, setSlot] = useState<"lunch" | "dinner">(getDefaultSlot);
+  const [isWakingServer, setIsWakingServer] = useState(false);
 
   const isDinner = slot === "dinner";
+
+  useEffect(() => subscribeServerWake(setIsWakingServer), []);
 
   useEffect(() => {
     const themeMeta = document.querySelector('meta[name="theme-color"]');
@@ -44,10 +63,12 @@ export default function App() {
       void api
         .getMembers()
         .then((res) => setMembers(res.members))
-        .catch(() => {
-          clearFamilyAuth();
-          setHasToken(false);
-          setMember(null);
+        .catch((err) => {
+          if (err instanceof ApiError && err.status === 401) {
+            clearFamilyAuth();
+            setHasToken(false);
+            setMember(null);
+          }
         });
     }
   }, [hasToken]);
@@ -68,21 +89,24 @@ export default function App() {
 
   if (!hasToken || !member) {
     return (
-      <OnboardingGate
-        hasToken={hasToken}
-        members={members}
-        onAuthenticated={(loadedMembers) => {
-          setMembers(loadedMembers);
-          setHasToken(true);
-        }}
-        onSelectMember={(selected) => {
-          setSelectedMember(selected);
-          setMember(selected);
-        }}
-        onMemberAdded={(created) => {
-          setMembers((prev) => [...prev, created]);
-        }}
-      />
+      <>
+        {isWakingServer && <ServerWakeBanner isDinner={isDinner} />}
+        <OnboardingGate
+          hasToken={hasToken}
+          members={members}
+          onAuthenticated={(loadedMembers) => {
+            setMembers(loadedMembers);
+            setHasToken(true);
+          }}
+          onSelectMember={(selected) => {
+            setSelectedMember(selected);
+            setMember(selected);
+          }}
+          onMemberAdded={(created) => {
+            setMembers((prev) => [...prev, created]);
+          }}
+        />
+      </>
     );
   }
 
@@ -92,6 +116,7 @@ export default function App() {
         isDinner ? "bg-[#121129] text-indigo-50" : "bg-cream text-ink"
       }`}
     >
+      {isWakingServer && <ServerWakeBanner isDinner={isDinner} />}
       <IosInstallBanner memberId={member.id} isDinner={isDinner} />
 
       {activeTab === "today" && (

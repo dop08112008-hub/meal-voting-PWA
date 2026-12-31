@@ -1,0 +1,150 @@
+services:
+  redpanda:
+    image: docker.redpanda.com/redpandadata/redpanda:v24.3.1
+    container_name: cooking_redpanda
+    command:
+      - redpanda
+      - start
+      - --smp
+      - "1"
+      - --memory
+      - 512M
+      - --overprovisioned
+      - --kafka-addr
+      - internal://0.0.0.0:9092,external://0.0.0.0:19092
+      - --advertise-kafka-addr
+      - internal://redpanda:9092,external://localhost:19092
+    ports:
+      - "19092:19092"
+      - "9644:9644"
+    volumes:
+      - redpanda_data:/var/lib/redpanda/data
+    healthcheck:
+      test: ["CMD-SHELL", "rpk cluster health | grep -E 'Healthy:.+true' || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  redpanda-init:
+    image: docker.redpanda.com/redpandadata/redpanda:v24.3.1
+    container_name: cooking_redpanda_init
+    depends_on:
+      redpanda:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >
+        rpk topic create mobile.touch.events mobile.touch.dlq
+        --brokers redpanda:9092 --partitions 2 --replicas 1 || true
+    restart: "no"
+
+  redpanda-console:
+    image: docker.redpanda.com/redpandadata/console:v2.8.0
+    container_name: cooking_redpanda_console
+    depends_on:
+      redpanda:
+        condition: service_healthy
+    environment:
+      KAFKA_BROKERS: redpanda:9092
+    ports:
+      - "8080:8080"
+
+  minio:
+    image: minio/minio:RELEASE.2025-02-07T23-21-09Z
+    container_name: cooking_minio
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY:-minioadmin123}
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  minio-init:
+    image: minio/mc:latest
+    container_name: cooking_minio_init
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-minioadmin}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-minioadmin123}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >
+        mc alias set local http://minio:9000 "$${MINIO_ACCESS_KEY}" "$${MINIO_SECRET_KEY}" &&
+        mc mb --ignore-existing local/bronze &&
+        mc mb --ignore-existing local/silver &&
+        mc mb --ignore-existing local/gold
+    restart: "no"
+
+  postgres-dwh:
+    image: postgres:16-alpine
+    container_name: cooking_postgres_dwh
+    environment:
+      POSTGRES_USER: ${DWH_USER:-dwh}
+      POSTGRES_PASSWORD: ${DWH_PASSWORD:-dwh_dev_password}
+      POSTGRES_DB: ${DWH_DB:-cooking_dwh}
+    ports:
+      - "5433:5432"
+    volumes:
+      - dwh_pgdata:/var/lib/postgresql/data
+      - ./sql:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DWH_USER:-dwh} -d ${DWH_DB:-cooking_dwh}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis-to-kafka:
+    profiles: ["workers"]
+    build:
+      context: ./ingestion
+      dockerfile: Dockerfile
+    container_name: cooking_redis_to_kafka
+    depends_on:
+      redpanda-init:
+        condition: service_completed_successfully
+      postgres-dwh:
+        condition: service_healthy
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: redpanda:9092
+      DWH_DATABASE_URL: postgresql+psycopg://${DWH_USER:-dwh}:${DWH_PASSWORD:-dwh_dev_password}@postgres-dwh:5432/${DWH_DB:-cooking_dwh}
+    command: ["python", "-m", "ingestion.redis_to_kafka"]
+
+  kafka-to-bronze:
+    profiles: ["workers"]
+    build:
+      context: ./ingestion
+      dockerfile: Dockerfile
+    container_name: cooking_kafka_to_bronze
+    depends_on:
+      redpanda-init:
+        condition: service_completed_successfully
+      minio-init:
+        condition: service_completed_successfully
+      postgres-dwh:
+        condition: service_healthy
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: redpanda:9092
+      MINIO_ENDPOINT: http://minio:9000
+      DWH_DATABASE_URL: postgresql+psycopg://${DWH_USER:-dwh}:${DWH_PASSWORD:-dwh_dev_password}@postgres-dwh:5432/${DWH_DB:-cooking_dwh}
+    command: ["python", "-m", "ingestion.kafka_to_bronze"]
+
+volumes:
+  redpanda_data:
+  minio_data:
+  dwh_pgdata:

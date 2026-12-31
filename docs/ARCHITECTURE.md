@@ -172,6 +172,20 @@ Kết hợp 4 tín hiệu cho 3 thực đơn đề xuất mỗi bữa:
 - **Evaluation Gate:** So sánh `Recall@3`, `NDCG@3`, `MRR` trước khi cho phép rollout.
 - **Drift Detection:** Evidently AI phát hiện phân phối thời tiết / khẩu vị / tỷ lệ override thay đổi → trigger Airflow DAG retrain → Shadow Mode → Canary Rollout → Promote & đồng bộ kết quả ngược lên Cloud Postgres/Redis.
 
+### 5.4. Quy tắc Idempotency, Cô lập dữ liệu & Ownership Đồng bộ Hai Chiều
+Để tránh trùng lặp sự kiện, ghi đè chéo dữ liệu gia đình thật hoặc lỗi do retry khi nối Cloud ↔ Local Lab:
+
+1. **Deduplication `event_id` xuyên suốt pipeline:**
+   - Cloud DB (`mobile_events.event_id` là Primary Key/UNIQUE) ghi nhận qua savepoint trước khi đẩy vào Redis Streams `events:mobile:raw` — nhờ đó các batch retry hoặc request đồng thời không bao giờ đẩy trùng vào stream.
+   - Các bảng PostgreSQL staging và DWH bắt buộc khai báo `UNIQUE (event_id)`.
+   - `redis_to_kafka.py` dùng **Redis Consumer Group** (`XREADGROUP` + `XACK` chỉ sau khi Kafka/DLQ xác nhận ghi thành công) kết hợp kiểm tra dedup phía consumer (`INSERT ... ON CONFLICT (event_id) DO NOTHING`).
+2. **Ownership tường minh theo từng loại dữ liệu (tuyệt đối không ghi đè mù):**
+   - **Trạng thái bữa ăn trực tiếp** (`meal_sessions`, `meal_checkins`, `menu_votes`, xác nhận chốt sổ của người nấu): **Cloud PostgreSQL là Source of Truth duy nhất.** Job đồng bộ từ local lab phải kiểm tra `meal_session_id` + `updated_at` / version để bản cũ không bao giờ ghi đè vote hoặc quyết định mới hơn của gia đình.
+   - **Tài nguyên ML** (dish embeddings, Top-K scores, trọng số Challenger): **Local Lab sản xuất** kèm `model_version` và `generated_at`. Cloud chỉ tráo con trỏ (pointer) sang bản mới nếu `model_version` lớn hơn bản hiện hành **và** đã vượt qua bước validation (`Recall@3` / `NDCG@3` / schema check).
+3. **Cô lập tuyệt đối `family_main` và `sim_benchmark`:**
+   - Tại **Ingestion API**: từ chối HTTP `403` nếu payload khai báo `household_id` khác với household đã xác thực trong token.
+   - Tại **Sync, dbt & Query**: luôn gắn filter `household_id` và kiểm tra dbt test đảm bảo dữ liệu giả lập `sim_benchmark` không bao giờ rò rỉ vào trạng thái `family_main`.
+
 ---
 
 ## 6. Cấu trúc Monorepo & Lộ trình 3 Phase

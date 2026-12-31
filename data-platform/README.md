@@ -1,0 +1,65 @@
+# Data Platform — Phase 2.1 (Streaming Ingestion & Bronze Lakehouse)
+
+Lightweight local Data Engineering stack for **Hôm Nay Ăn Gì?**:
+
+`Upstash / Local Redis Streams (events:mobile:raw)` → **`redis_to_kafka`** (`XREADGROUP` + `XACK` + Pydantic v1.0 validation + `event_id` dedup + DLQ) → **Redpanda** (`mobile.touch.events` / `mobile.touch.dlq`) → **`kafka_to_bronze`** → **MinIO** (`bronze/mobile_events/dt=YYYY-MM-DD/household_id=<id>/part-*.parquet`) + **PostgreSQL Analytical DWH** (`staging.mobile_events` with `PRIMARY KEY (event_id)`).
+
+---
+
+## Services & Ports
+
+| Service | Host Port | Purpose |
+| :--- | :--- | :--- |
+| **Redpanda** | `19092` (Kafka), `9644` (Admin) | Lightweight Kafka-compatible broker (512 MB cap) |
+| **Redpanda Console** | `8080` | Web UI for inspecting topics & DLQ |
+| **MinIO** | `9000` (S3 API), `9001` (Console) | Local Lakehouse (`bronze`, `silver`, `gold` buckets) |
+| **PostgreSQL DWH** | `5433` | Analytical DB (`raw` + `staging` schemas; avoids Phase 1 Postgres on `5432`) |
+
+---
+
+## Quick Start
+
+### 1. Configure Environment
+
+```powershell
+Copy-Item data-platform\.env.example data-platform\.env
+```
+
+Update `SOURCE_REDIS_URL` to your Upstash `rediss://...` URI (or local Redis on `redis://localhost:6379/0`).
+
+### 2. Start Core Infra (Redpanda + MinIO + Postgres DWH)
+
+```powershell
+docker compose -f data-platform\docker-compose.yml up -d
+```
+
+- Redpanda Console: `http://localhost:8080`
+- MinIO Console: `http://localhost:9001` (default dev creds: `minioadmin` / `minioadmin123`)
+
+### 3. Run Ingestion Workers
+
+**Option A — Run in Docker (profile `workers`):**
+```powershell
+docker compose -f data-platform\docker-compose.yml --profile workers up --build -d
+```
+
+**Option B — Run locally on host:**
+```powershell
+cd data-platform
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r ingestion\requirements.txt
+
+# One-shot dry checks
+python -m ingestion.redis_to_kafka --once
+python -m ingestion.kafka_to_bronze --once
+python -m ingestion.context_snapshots --dry-run
+```
+
+---
+
+## Run Unit Tests (No Docker Required)
+
+```powershell
+pytest data-platform/tests -v
+```
